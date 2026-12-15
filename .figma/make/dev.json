@@ -1,4 +1,9 @@
 {
-  "installOn": ["package.json", "package-lock.json"],
-  "restartOn": ["vite.config.ts"]
+  "installOn": [
+    "package.json",
+    "pnpm-workspace.yaml"
+  ],
+  "restartOn": [
+    "next.config.ts"
+  ]
 }
