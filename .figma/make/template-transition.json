@@ -1,0 +1,7 @@
+{
+  "operationId": "4a9ccced-5e40-8378-8dc1-334d340d5a6b",
+  "targetTemplate": "ReactNextJsWithPayloadV1",
+  "startingRef": "refs/heads/figma/many-meteor-85d8",
+  "startingSha": "b39b1f8f93209c70df266afee77fdc1521787b98",
+  "preTransitionSha": "19432d27511fe6301e91455371f32b202cdf5f7f"
+}
