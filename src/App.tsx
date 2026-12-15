@@ -177,11 +177,11 @@ function makeGlyphs(style = DEFAULT_STYLE): Glyph[] {
   }));
 }
 
-function freshProject(name = "Nordica Sans"): Project {
+function freshProject(name = "Nordica Sans", classification = "Geometric Sans"): Project {
   return {
     id: crypto.randomUUID(),
     name,
-    classification: "Geometric Sans",
+    classification,
     updatedAt: new Date().toISOString(),
     style: { ...DEFAULT_STYLE },
     glyphs: makeGlyphs(),
@@ -227,8 +227,15 @@ function GlyphShape({ glyph, className = "" }: { glyph: Glyph; className?: strin
   );
 }
 
-function CreateModal({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string) => void }) {
+function CreateModal({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string, classification: string) => void }) {
   const [name, setName] = useState("");
+  const [classification, setClassification] = useState("Geometric Sans");
+  const typefaces = [
+    { name: "Geometric Sans", sample: "Ag", note: "Clean, constructed proportions" },
+    { name: "Humanist Sans", sample: "Rn", note: "Open, calligraphic structure" },
+    { name: "Contemporary Serif", sample: "Aa", note: "Refined contrast and serifs" },
+    { name: "Display", sample: "Sg", note: "Expressive shapes for large sizes" },
+  ];
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <form
@@ -236,7 +243,7 @@ function CreateModal({ onClose, onCreate }: { onClose: () => void; onCreate: (na
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          onCreate(name.trim() || "Untitled Typeface");
+          onCreate(name.trim() || "Untitled Typeface", classification);
         }}
       >
         <div className="modal-head">
@@ -248,12 +255,11 @@ function CreateModal({ onClose, onCreate }: { onClose: () => void; onCreate: (na
         </div>
         <label className="field-label" htmlFor="project-name">Typeface name</label>
         <input id="project-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Northstar Grotesk" />
-        <div className="template-card selected">
-          <div className="template-glyph">Ag</div>
-          <div><strong>Geometric Sans</strong><span>Clean proportions · Single weight</span></div>
-          <CheckCircle2 size={18} />
+        <span className="field-label type-label">Choose a typeface style</span>
+        <div className="typeface-options">
+          {typefaces.map((type) => <button type="button" key={type.name} className={classification === type.name ? "selected" : ""} onClick={() => setClassification(type.name)}><span className="template-glyph">{type.sample}</span><span><strong>{type.name}</strong><small>{type.note}</small></span>{classification === type.name && <CheckCircle2 size={17} />}</button>)}
         </div>
-        <button className="primary large" type="submit">Create project <ArrowLeft className="arrow-forward" size={16} /></button>
+        <button className="primary large" type="submit">Create & draw first glyph <ArrowLeft className="arrow-forward" size={16} /></button>
       </form>
     </div>
   );
@@ -362,15 +368,17 @@ function AppShell({
   onHome,
   dark,
   setDark,
+  initialView,
 }: {
   project: Project;
   setProject: (p: Project) => void;
   onHome: () => void;
   dark: boolean;
   setDark: (v: boolean) => void;
+  initialView: View;
 }) {
-  const [view, setView] = useState<View>("studio");
-  const [selectedChar, setSelectedChar] = useState("R");
+  const [view, setView] = useState<View>(initialView);
+  const [selectedChar, setSelectedChar] = useState(initialView === "reference" ? "H" : "R");
   const [mobileNav, setMobileNav] = useState(false);
   const [past, setPast] = useState<Project[]>([]);
   const [future, setFuture] = useState<Project[]>([]);
@@ -609,7 +617,11 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
   const [tool, setTool] = useState("select");
   const [zoom, setZoom] = useState(100);
   const glyph = project.glyphs.find((g) => g.char === selected) || project.glyphs[0];
-  const refs = ["H", "O", "A", "N", "S", "R", "n", "o", "a", "e", "g", "p"];
+  const recommendedRefs = ["H", "O", "A", "N", "S", "R", "n", "o", "a", "e", "g", "p"];
+  const [characterQuery, setCharacterQuery] = useState("");
+  const refs = characterQuery
+    ? project.glyphs.filter((item) => item.char.toLowerCase().includes(characterQuery.trim().toLowerCase())).map((item) => item.char)
+    : recommendedRefs;
   const editorGroupRef = useRef<SVGGElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const [viewBox, setViewBox] = useState({ x: -100, width: 900 });
@@ -719,8 +731,13 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
     reader.readAsText(file);
   };
   return <div className="reference-editor panel-page full">
-    <div className="page-heading compact"><div><span className="eyebrow">Reference set</span><h1>Reference Editor</h1><p>Choose a reference character, then draw within its font metrics.</p></div><label className="secondary file-button">Import SVG<input type="file" accept=".svg,image/svg+xml" onChange={(e) => importSvg(e.target.files?.[0])} /></label></div>
-    <div className="reference-strip">{refs.map((char) => { const item = project.glyphs.find((g) => g.char === char)!; return <button key={char} className={selected === char ? "selected" : ""} onClick={() => onSelect(char)}><GlyphShape glyph={item} /><span>{char}</span></button>; })}</div>
+    <div className="page-heading compact"><div><span className="eyebrow">First glyph · {project.classification}</span><h1>Choose a character to draw</h1><p>Search the character set, select a glyph, then edit or replace its vector outline.</p></div><label className="secondary file-button"><FolderOpen size={15} /> Upload SVG for “{selected}”<input type="file" accept=".svg,image/svg+xml" onChange={(e) => importSvg(e.target.files?.[0])} /></label></div>
+    <div className="character-picker">
+      <label className="character-search"><Search size={16} /><input value={characterQuery} onChange={(e) => setCharacterQuery(e.target.value.slice(0, 1))} placeholder="Search by character, e.g. A" aria-label="Search characters" />{characterQuery && <button onClick={() => setCharacterQuery("")}><X size={14} /></button>}</label>
+      <span>{characterQuery ? `${refs.length} match${refs.length === 1 ? "" : "es"}` : "Recommended reference characters"}</span>
+    </div>
+    {refs.length > 0 ? <div className="reference-strip">{refs.map((char) => { const item = project.glyphs.find((g) => g.char === char)!; return <button key={char} className={selected === char ? "selected" : ""} onClick={() => onSelect(char)}><GlyphShape glyph={item} /><span>{char}</span></button>; })}</div> : <div className="empty-characters">No supported character matches “{characterQuery}”.</div>}
+    <div className="editing-banner"><span>Editing</span><strong>{selected}</strong><div><b>{project.name}</b><small>U+{selected.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")} · Revision {glyph.revision}</small></div><button onClick={() => { if (window.confirm(`Clear the outline for ${selected}?`)) { onUpdate({ path: "", revision: glyph.revision + 1, status: "review" }); notify(`Cleared ${selected}. Start drawing a new outline.`); } }}>Clear outline</button></div>
     <div className="editor-shell">
       <div className="editor-tools">{["select", "pen", "rectangle", "ellipse"].map((name) => <button key={name} title={name} className={tool === name ? "active" : ""} onClick={() => { setTool(name); setPenPoints([]); }}>{name === "select" ? <MousePointer2 size={17} /> : name === "pen" ? <PenTool size={17} /> : name === "rectangle" ? "□" : "○"}</button>)}{tool === "pen" && penPoints.length > 0 && <button className="finish-pen" title="Finish pen path" onClick={finishPen}><Check size={17} /></button>}<span /><button title="Zoom out" onClick={() => setZoom((z) => Math.max(50, z - 10))}><ZoomOut size={17} /></button><button title="Zoom in" onClick={() => setZoom((z) => Math.min(180, z + 10))}><ZoomIn size={17} /></button></div>
       <div ref={canvasRef} className={`vector-canvas tool-${tool}`}>
@@ -861,6 +878,7 @@ export default function App() {
     } catch { return [freshProject()]; }
   });
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [initialView, setInitialView] = useState<View>("studio");
   const [createOpen, setCreateOpen] = useState(false);
   const [dark, setDark] = useState(true);
   const active = projects.find((p) => p.id === activeId);
@@ -876,8 +894,8 @@ export default function App() {
   const rootClass = useMemo(() => dark ? "theme-dark" : "theme-light", [dark]);
   return (
     <div className={rootClass}>
-      {active ? <AppShell project={active} setProject={setProject} onHome={() => setActiveId(null)} dark={dark} setDark={setDark} /> : <Dashboard projects={projects} onOpen={(p) => setActiveId(p.id)} onCreate={() => setCreateOpen(true)} dark={dark} setDark={setDark} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject} />}
-      {createOpen && <CreateModal onClose={() => setCreateOpen(false)} onCreate={(name) => { const p = freshProject(name); setProjects((x) => [p, ...x]); setCreateOpen(false); setActiveId(p.id); }} />}
+      {active ? <AppShell project={active} setProject={setProject} onHome={() => setActiveId(null)} dark={dark} setDark={setDark} initialView={initialView} /> : <Dashboard projects={projects} onOpen={(p) => { setInitialView("studio"); setActiveId(p.id); }} onCreate={() => setCreateOpen(true)} dark={dark} setDark={setDark} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject} />}
+      {createOpen && <CreateModal onClose={() => setCreateOpen(false)} onCreate={(name, classification) => { const p = freshProject(name, classification); setProjects((x) => [p, ...x]); setCreateOpen(false); setInitialView("reference"); setActiveId(p.id); }} />}
     </div>
   );
 }
