@@ -709,11 +709,13 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
             <path d={localPath} fill="currentColor" fillRule="evenodd" />
             {dragStart && draftPoint && <path className="draft-shape" d={shapePath(dragStart, draftPoint, tool)} />}
             {penPoints.length > 0 && <><polyline className="pen-line" points={penPoints.map((p) => `${p.x},${p.y}`).join(" ")} />{penPoints.map((point, index) => <circle className="pen-node" key={index} cx={point.x} cy={point.y} r="6" />)}</>}
-            {tool === "select" && anchors.map((point, index) => <circle className={`real-node ${point.role} ${dragNode === index ? "active" : ""}`} key={`${point.xSpan?.[0]}-${point.ySpan?.[0]}-${index}`} cx={point.x} cy={point.y} r={point.role === "control" ? 5 : 7} />)}
+            {tool === "select" && anchors.map((point, index) => point.role === "control"
+              ? <circle className={`real-node control ${dragNode === index ? "active" : ""}`} key={`${point.xSpan?.[0]}-${point.ySpan?.[0]}-${index}`} cx={point.x} cy={point.y} r="5" />
+              : <rect className={`real-node anchor ${dragNode === index ? "active" : ""}`} key={`${point.xSpan?.[0]}-${point.ySpan?.[0]}-${index}`} x={point.x - 7} y={point.y - 7} width="14" height="14" rx="1.5" />)}
           </g>
         </svg>
       </div>
-      <div className="editor-status"><span>{tool} tool</span><span>{zoom}%</span><span>{anchors.length} nodes</span></div>
+      <div className="editor-status"><div className="canvas-legend"><span><i className="legend-anchor" />Anchor</span><span><i className="legend-control" />Control</span><span><i className="legend-guide" />Guide</span></div><span>{tool} tool</span><span>{zoom}%</span><span>{anchors.length} nodes</span></div>
     </div>
   </div>;
 }
