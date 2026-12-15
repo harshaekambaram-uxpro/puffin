@@ -74,7 +74,7 @@ function glyphPath(char: string, style: Style) {
   const w = 390 + style.width * 2.8;
   const t = 48 + style.weight * 1.15;
   const x = 100;
-  const top = char === char.toLowerCase() ? 250 - style.xHeight * 1.8 : 100;
+  const top = char === char.toLowerCase() ? 350 - style.xHeight * 1.8 : 100;
   const bottom = 820;
   const right = x + w;
   const mid = (top + bottom) / 2;
@@ -452,7 +452,7 @@ function AppShell({
         </div>
         <div className="nav-group">
           <span className="nav-label">Refine</span>
-          <button className={view === "reference" ? "active" : ""} onClick={() => setView("reference")}><PenTool size={17} /><span>Reference Editor</span><i>3</i></button>
+          <button className={view === "reference" ? "active" : ""} onClick={() => { setSelectedChar("H"); setView("reference"); }}><PenTool size={17} /><span>Reference Editor</span><i>6</i></button>
           <button className={view === "generation" ? "active" : ""} onClick={() => setView("generation")}><WandSparkles size={17} /><span>Generation</span><Check size={14} /></button>
         </div>
         <div className="nav-group">
@@ -609,7 +609,11 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
   const [tool, setTool] = useState("select");
   const [zoom, setZoom] = useState(100);
   const glyph = project.glyphs.find((g) => g.char === selected) || project.glyphs[0];
-  const refs = ["H", "O", "A", "n", "o", "a"];
+  const refs = ["H", "O", "A", "N", "S", "R", "n", "o", "a", "e", "g", "p"];
+  const editorGroupRef = useRef<SVGGElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [viewBox, setViewBox] = useState({ x: -100, width: 900 });
+  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [localPath, setLocalPath] = useState(glyph.path);
   const pathRef = useRef(glyph.path);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
@@ -618,12 +622,28 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
   const [penPoints, setPenPoints] = useState<{ x: number; y: number }[]>([]);
   useEffect(() => { setLocalPath(glyph.path); pathRef.current = glyph.path; setPenPoints([]); setDragStart(null); }, [glyph.char, glyph.path]);
   const anchors = useMemo(() => pathNodes(localPath), [localPath]);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const update = () => {
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(700, (rect.width / Math.max(rect.height, 1)) * 900);
+      setViewBox({ x: (700 - width) / 2, width });
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
   const pointFromEvent = (event: React.PointerEvent<SVGSVGElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const screenX = ((event.clientX - rect.left) / rect.width) * 700;
-    const screenY = ((event.clientY - rect.top) / rect.height) * 900;
-    const scale = zoom / 100;
-    return { x: Math.round(350 + (screenX - 350) / scale), y: Math.round(450 + (screenY - 450) / scale) };
+    const group = editorGroupRef.current;
+    const matrix = group?.getScreenCTM();
+    if (!matrix) return { x: 0, y: 0 };
+    const point = event.currentTarget.createSVGPoint();
+    point.x = event.clientX;
+    point.y = event.clientY;
+    const transformed = point.matrixTransform(matrix.inverse());
+    return { x: Math.round(transformed.x), y: Math.round(transformed.y) };
   };
   const replaceAnchor = (index: number, point: { x: number; y: number }) => {
     const anchor = anchors[index];
@@ -668,6 +688,7 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
   };
   const pointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
     const point = pointFromEvent(event);
+    setPointer(point);
     if (dragNode !== null) {
       const next = replaceAnchor(dragNode, point);
       pathRef.current = next;
@@ -698,14 +719,23 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
     reader.readAsText(file);
   };
   return <div className="reference-editor panel-page full">
-    <div className="page-heading compact"><div><span className="eyebrow">Reference set</span><h1>Reference Editor</h1><p>Draw representative glyphs to teach Puffin your construction system.</p></div><label className="secondary file-button">Import SVG<input type="file" accept=".svg,image/svg+xml" onChange={(e) => importSvg(e.target.files?.[0])} /></label></div>
+    <div className="page-heading compact"><div><span className="eyebrow">Reference set</span><h1>Reference Editor</h1><p>Choose a reference character, then draw within its font metrics.</p></div><label className="secondary file-button">Import SVG<input type="file" accept=".svg,image/svg+xml" onChange={(e) => importSvg(e.target.files?.[0])} /></label></div>
+    <div className="reference-prompt"><span>1</span><div><strong>Choose a reference character</strong><small>Each character keeps its own editable outline and revision history.</small></div></div>
     <div className="reference-strip">{refs.map((char) => { const item = project.glyphs.find((g) => g.char === char)!; return <button key={char} className={selected === char ? "selected" : ""} onClick={() => onSelect(char)}><GlyphShape glyph={item} /><span>{char}</span></button>; })}</div>
     <div className="editor-shell">
       <div className="editor-tools">{["select", "pen", "rectangle", "ellipse"].map((name) => <button key={name} title={name} className={tool === name ? "active" : ""} onClick={() => { setTool(name); setPenPoints([]); }}>{name === "select" ? <MousePointer2 size={17} /> : name === "pen" ? <PenTool size={17} /> : name === "rectangle" ? "□" : "○"}</button>)}{tool === "pen" && penPoints.length > 0 && <button className="finish-pen" title="Finish pen path" onClick={finishPen}><Check size={17} /></button>}<span /><button title="Zoom out" onClick={() => setZoom((z) => Math.max(50, z - 10))}><ZoomOut size={17} /></button><button title="Zoom in" onClick={() => setZoom((z) => Math.min(180, z + 10))}><ZoomIn size={17} /></button></div>
-      <div className={`vector-canvas tool-${tool}`}>
-        <div className="guide cap"><span>cap</span></div><div className="guide xheight"><span>x-height</span></div><div className="guide base"><span>baseline</span></div>
-        <svg viewBox="0 0 700 900" aria-label={`Vector canvas using ${tool} tool`} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onDoubleClick={() => tool === "pen" && finishPen()}>
-          <g transform={`translate(350 450) scale(${zoom / 100}) translate(-350 -450)`}>
+      <div ref={canvasRef} className={`vector-canvas tool-${tool}`}>
+        <svg viewBox={`${viewBox.x} 0 ${viewBox.width} 900`} aria-label={`Vector canvas using ${tool} tool`} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerLeave={() => setPointer(null)} onPointerUp={pointerUp} onDoubleClick={() => tool === "pen" && finishPen()}>
+          <defs>
+            <pattern id="minorGrid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" className="minor-grid-line" /></pattern>
+            <pattern id="majorGrid" width="100" height="100" patternUnits="userSpaceOnUse"><rect width="100" height="100" fill="url(#minorGrid)" /><path d="M100 0H0V100" className="major-grid-line" /></pattern>
+          </defs>
+          <rect x={viewBox.x} y="0" width={viewBox.width} height="900" fill="url(#majorGrid)" />
+          {[
+            ["ascender", 60], ["cap height", 100], ["x-height", 220], ["baseline", 820], ["descender", 880],
+          ].map(([label, y]) => <g className={`metric-guide guide-${String(label).replace(" ", "-")}`} key={label}><line x1={viewBox.x} x2={viewBox.x + viewBox.width} y1={Number(y)} y2={Number(y)} /><text x={viewBox.x + 18} y={Number(y) - 7}>{label}</text></g>)}
+          {[80, 620].map((x, index) => <g className="bearing-guide" key={x}><line x1={x} x2={x} y1="35" y2="865" /><text x={x + (index ? -8 : 8)} y="850" textAnchor={index ? "end" : "start"}>{index ? "RSB" : "LSB"}</text></g>)}
+          <g ref={editorGroupRef} transform={`translate(350 450) scale(${zoom / 100}) translate(-350 -450)`}>
             <path d={localPath} fill="currentColor" fillRule="evenodd" />
             {dragStart && draftPoint && <path className="draft-shape" d={shapePath(dragStart, draftPoint, tool)} />}
             {penPoints.length > 0 && <><polyline className="pen-line" points={penPoints.map((p) => `${p.x},${p.y}`).join(" ")} />{penPoints.map((point, index) => <circle className="pen-node" key={index} cx={point.x} cy={point.y} r="6" />)}</>}
@@ -715,7 +745,7 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
           </g>
         </svg>
       </div>
-      <div className="editor-status"><div className="canvas-legend"><span><i className="legend-anchor" />Anchor</span><span><i className="legend-control" />Control</span><span><i className="legend-guide" />Guide</span></div><span>{tool} tool</span><span>{zoom}%</span><span>{anchors.length} nodes</span></div>
+      <div className="editor-status"><div className="canvas-legend"><span><i className="legend-anchor" />Anchor</span><span><i className="legend-control" />Control</span><span><i className="legend-guide" />Metric</span></div><span>{pointer ? `X ${pointer.x}  Y ${pointer.y}` : "Move pointer onto canvas"}</span><span>{tool} tool</span><span>{zoom}%</span><span>{anchors.length} nodes</span></div>
     </div>
   </div>;
 }
