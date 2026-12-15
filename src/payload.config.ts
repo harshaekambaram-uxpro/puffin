@@ -1,3 +1,5 @@
+import { Users } from './collections/Users'
+import { Typefaces } from './collections/Typefaces'
 import path from 'path'
 import { buildFigmaConfig } from '@payloadcms/figma'
 import { mcpPlugin } from '@payloadcms/plugin-mcp'
@@ -30,7 +32,7 @@ export default buildFigmaConfig({
     fallbackLanguage: 'en',
     supportedLanguages: { 'en': adminLanguage },
   },
-  collections: [Admins, Media, Folders, Tags],
+  collections: [Admins, Media, Folders, Tags, Users, Typefaces],
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },

@@ -5,6 +5,9 @@ import { createFolderField, createTagField } from 'payload'
 export const Media: CollectionConfig = {
   slug: 'media',
   access: {
+    create: ({ req }) => req.user?.collection === 'admins',
+    update: ({ req }) => req.user?.collection === 'admins',
+    delete: ({ req }) => req.user?.collection === 'admins',
     read: () => true,
   },
   fields: [
