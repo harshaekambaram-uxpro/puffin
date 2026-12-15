@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlignLeft,
   ArrowLeft,
@@ -94,6 +94,78 @@ function glyphPath(char: string, style: Style) {
   if ("ILTlt1!.,?".includes(char)) return `${stem}${code % 2 ? ` ${topBar} ${bottomBar}` : ""}`;
   if ("SUJ235".includes(char)) return `${topBar} ${midBar} ${bottomBar} ${code % 2 ? stem : rightStem}`;
   return `${stem} ${rightStem}${code % 2 ? ` ${midBar}` : ` ${diagonal}`}`;
+}
+
+type PathNode = {
+  x: number;
+  y: number;
+  xSpan?: [number, number];
+  ySpan?: [number, number];
+  baseX?: number;
+  baseY?: number;
+  role: "anchor" | "control";
+};
+
+function pathNodes(path: string): PathNode[] {
+  const tokens = [...path.matchAll(/([a-zA-Z])|(-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)/gi)].map((match) => ({
+    value: match[0],
+    command: /[a-zA-Z]/.test(match[0]),
+    start: match.index,
+    end: (match.index || 0) + match[0].length,
+  }));
+  const counts: Record<string, number> = { M: 2, L: 2, T: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, A: 7 };
+  const nodes: PathNode[] = [];
+  let command = "";
+  let cursor = 0;
+  let currentX = 0;
+  let currentY = 0;
+  while (cursor < tokens.length) {
+    if (tokens[cursor].command) {
+      command = tokens[cursor].value;
+      cursor++;
+      if (command.toUpperCase() === "Z") continue;
+    }
+    const upper = command.toUpperCase();
+    const count = counts[upper];
+    if (!count || cursor + count > tokens.length || tokens.slice(cursor, cursor + count).some((token) => token.command)) {
+      cursor++;
+      continue;
+    }
+    const values = tokens.slice(cursor, cursor + count);
+    const number = (index: number) => Number(values[index].value);
+    const span = (index: number): [number, number] => [values[index].start || 0, values[index].end];
+    const relative = command === command.toLowerCase();
+    const baseX = currentX;
+    const baseY = currentY;
+    const px = (index: number) => number(index) + (relative ? baseX : 0);
+    const py = (index: number) => number(index) + (relative ? baseY : 0);
+    const bases = relative ? { baseX, baseY } : {};
+    if (upper === "H") {
+      currentX = px(0);
+      nodes.push({ x: currentX, y: currentY, xSpan: span(0), ...bases, role: "anchor" });
+    } else if (upper === "V") {
+      currentY = py(0);
+      nodes.push({ x: currentX, y: currentY, ySpan: span(0), ...bases, role: "anchor" });
+    } else if (upper === "C") {
+      nodes.push({ x: px(0), y: py(1), xSpan: span(0), ySpan: span(1), ...bases, role: "control" });
+      nodes.push({ x: px(2), y: py(3), xSpan: span(2), ySpan: span(3), ...bases, role: "control" });
+      currentX = px(4); currentY = py(5);
+      nodes.push({ x: currentX, y: currentY, xSpan: span(4), ySpan: span(5), ...bases, role: "anchor" });
+    } else if (upper === "S" || upper === "Q") {
+      nodes.push({ x: px(0), y: py(1), xSpan: span(0), ySpan: span(1), ...bases, role: "control" });
+      currentX = px(2); currentY = py(3);
+      nodes.push({ x: currentX, y: currentY, xSpan: span(2), ySpan: span(3), ...bases, role: "anchor" });
+    } else if (upper === "A") {
+      currentX = px(5); currentY = py(6);
+      nodes.push({ x: currentX, y: currentY, xSpan: span(5), ySpan: span(6), ...bases, role: "anchor" });
+    } else {
+      currentX = px(0); currentY = py(1);
+      nodes.push({ x: currentX, y: currentY, xSpan: span(0), ySpan: span(1), ...bases, role: "anchor" });
+    }
+    cursor += count;
+    if (upper === "M") command = command === "M" ? "L" : "l";
+  }
+  return nodes;
 }
 
 function makeGlyphs(style = DEFAULT_STYLE): Glyph[] {
@@ -538,9 +610,80 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
   const [zoom, setZoom] = useState(100);
   const glyph = project.glyphs.find((g) => g.char === selected) || project.glyphs[0];
   const refs = ["H", "O", "A", "n", "o", "a"];
-  const addShape = () => {
-    if (tool === "rectangle") onUpdate({ path: `${glyph.path} M220 300H420V520H220Z`, revision: glyph.revision + 1, status: "review" });
-    if (tool === "ellipse") onUpdate({ path: `${glyph.path} M320 300C440 300 440 520 320 520C200 520 200 300 320 300Z`, revision: glyph.revision + 1, status: "review" });
+  const [localPath, setLocalPath] = useState(glyph.path);
+  const pathRef = useRef(glyph.path);
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
+  const [draftPoint, setDraftPoint] = useState<{ x: number; y: number } | null>(null);
+  const [dragNode, setDragNode] = useState<number | null>(null);
+  const [penPoints, setPenPoints] = useState<{ x: number; y: number }[]>([]);
+  useEffect(() => { setLocalPath(glyph.path); pathRef.current = glyph.path; setPenPoints([]); setDragStart(null); }, [glyph.char, glyph.path]);
+  const anchors = useMemo(() => pathNodes(localPath), [localPath]);
+  const pointFromEvent = (event: React.PointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const screenX = ((event.clientX - rect.left) / rect.width) * 700;
+    const screenY = ((event.clientY - rect.top) / rect.height) * 900;
+    const scale = zoom / 100;
+    return { x: Math.round(350 + (screenX - 350) / scale), y: Math.round(450 + (screenY - 450) / scale) };
+  };
+  const replaceAnchor = (index: number, point: { x: number; y: number }) => {
+    const anchor = anchors[index];
+    if (!anchor) return localPath;
+    const replacements: { span: [number, number]; value: number }[] = [];
+    if (anchor.xSpan) replacements.push({ span: anchor.xSpan, value: Math.round(point.x - (anchor.baseX || 0)) });
+    if (anchor.ySpan) replacements.push({ span: anchor.ySpan, value: Math.round(point.y - (anchor.baseY || 0)) });
+    return replacements.sort((a, b) => b.span[0] - a.span[0]).reduce((path, replacement) => `${path.slice(0, replacement.span[0])}${replacement.value}${path.slice(replacement.span[1])}`, localPath);
+  };
+  const commitPath = (path: string, message: string) => {
+    if (path === glyph.path) return;
+    setLocalPath(path);
+    pathRef.current = path;
+    onUpdate({ path, revision: glyph.revision + 1, status: "review" });
+    notify(message);
+  };
+  const shapePath = (start: { x: number; y: number }, end: { x: number; y: number }, kind: string) => {
+    const left = Math.min(start.x, end.x), right = Math.max(start.x, end.x), top = Math.min(start.y, end.y), bottom = Math.max(start.y, end.y);
+    if (kind === "rectangle") return `M${left} ${top}H${right}V${bottom}H${left}Z`;
+    const cx = (left + right) / 2, cy = (top + bottom) / 2, rx = Math.max(1, (right - left) / 2), ry = Math.max(1, (bottom - top) / 2);
+    return `M${cx} ${top}C${cx + rx * .552} ${top} ${right} ${cy - ry * .552} ${right} ${cy}C${right} ${cy + ry * .552} ${cx + rx * .552} ${bottom} ${cx} ${bottom}C${cx - rx * .552} ${bottom} ${left} ${cy + ry * .552} ${left} ${cy}C${left} ${cy - ry * .552} ${cx - rx * .552} ${top} ${cx} ${top}Z`;
+  };
+  const finishPen = () => {
+    if (penPoints.length < 2) return notify("Add at least two pen points");
+    const drawn = `M${penPoints[0].x} ${penPoints[0].y}${penPoints.slice(1).map((p) => `L${p.x} ${p.y}`).join("")}${penPoints.length > 2 ? "Z" : ""}`;
+    commitPath(`${localPath} ${drawn}`, "Pen path added");
+    setPenPoints([]);
+  };
+  const pointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
+    const point = pointFromEvent(event);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (tool === "select") {
+      const scale = zoom / 100;
+      const closest = anchors.map((anchor, index) => ({ index, distance: Math.hypot(anchor.x - point.x, anchor.y - point.y) })).sort((a, b) => a.distance - b.distance)[0];
+      if (closest && closest.distance < 25 / scale) setDragNode(closest.index);
+    } else if (tool === "rectangle" || tool === "ellipse") {
+      setDragStart(point);
+      setDraftPoint(point);
+    } else if (tool === "pen") {
+      setPenPoints((points) => [...points, point]);
+    }
+  };
+  const pointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    const point = pointFromEvent(event);
+    if (dragNode !== null) {
+      const next = replaceAnchor(dragNode, point);
+      pathRef.current = next;
+      setLocalPath(next);
+    }
+    if (dragStart) setDraftPoint(point);
+  };
+  const pointerUp = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (dragNode !== null) commitPath(pathRef.current, "Contour node moved");
+    if (dragStart && draftPoint && Math.hypot(draftPoint.x - dragStart.x, draftPoint.y - dragStart.y) > 8) {
+      commitPath(`${localPath} ${shapePath(dragStart, draftPoint, tool)}`, `${tool === "ellipse" ? "Ellipse" : "Rectangle"} added`);
+    }
+    setDragNode(null);
+    setDragStart(null);
+    setDraftPoint(null);
+    event.currentTarget.releasePointerCapture(event.pointerId);
   };
   const importSvg = (file?: File) => {
     if (!file) return;
@@ -558,13 +701,19 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
     <div className="page-heading compact"><div><span className="eyebrow">Reference set</span><h1>Reference Editor</h1><p>Draw representative glyphs to teach Puffin your construction system.</p></div><label className="secondary file-button">Import SVG<input type="file" accept=".svg,image/svg+xml" onChange={(e) => importSvg(e.target.files?.[0])} /></label></div>
     <div className="reference-strip">{refs.map((char) => { const item = project.glyphs.find((g) => g.char === char)!; return <button key={char} className={selected === char ? "selected" : ""} onClick={() => onSelect(char)}><GlyphShape glyph={item} /><span>{char}</span></button>; })}</div>
     <div className="editor-shell">
-      <div className="editor-tools">{["select", "pen", "rectangle", "ellipse"].map((name) => <button key={name} title={name} className={tool === name ? "active" : ""} onClick={() => setTool(name)}>{name === "select" ? <MousePointer2 size={17} /> : name === "pen" ? <PenTool size={17} /> : name === "rectangle" ? "□" : "○"}</button>)}<span /><button title="Zoom out" onClick={() => setZoom((z) => Math.max(50, z - 10))}><ZoomOut size={17} /></button><button title="Zoom in" onClick={() => setZoom((z) => Math.min(180, z + 10))}><ZoomIn size={17} /></button></div>
-      <button className={`vector-canvas tool-${tool}`} style={{ "--editor-scale": zoom / 100 } as React.CSSProperties} onClick={addShape} aria-label={`Vector canvas using ${tool} tool`}>
+      <div className="editor-tools">{["select", "pen", "rectangle", "ellipse"].map((name) => <button key={name} title={name} className={tool === name ? "active" : ""} onClick={() => { setTool(name); setPenPoints([]); }}>{name === "select" ? <MousePointer2 size={17} /> : name === "pen" ? <PenTool size={17} /> : name === "rectangle" ? "□" : "○"}</button>)}{tool === "pen" && penPoints.length > 0 && <button className="finish-pen" title="Finish pen path" onClick={finishPen}><Check size={17} /></button>}<span /><button title="Zoom out" onClick={() => setZoom((z) => Math.max(50, z - 10))}><ZoomOut size={17} /></button><button title="Zoom in" onClick={() => setZoom((z) => Math.min(180, z + 10))}><ZoomIn size={17} /></button></div>
+      <div className={`vector-canvas tool-${tool}`}>
         <div className="guide cap"><span>cap</span></div><div className="guide xheight"><span>x-height</span></div><div className="guide base"><span>baseline</span></div>
-        <GlyphShape glyph={glyph} className="editable-glyph" />
-        <div className="node-points"><i /><i /><i /><i /></div>
-      </button>
-      <div className="editor-status"><span>{tool} tool</span><span>{zoom}%</span><span>{glyph.path.split("M").length - 1} contours</span></div>
+        <svg viewBox="0 0 700 900" aria-label={`Vector canvas using ${tool} tool`} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onDoubleClick={() => tool === "pen" && finishPen()}>
+          <g transform={`translate(350 450) scale(${zoom / 100}) translate(-350 -450)`}>
+            <path d={localPath} fill="currentColor" fillRule="evenodd" />
+            {dragStart && draftPoint && <path className="draft-shape" d={shapePath(dragStart, draftPoint, tool)} />}
+            {penPoints.length > 0 && <><polyline className="pen-line" points={penPoints.map((p) => `${p.x},${p.y}`).join(" ")} />{penPoints.map((point, index) => <circle className="pen-node" key={index} cx={point.x} cy={point.y} r="6" />)}</>}
+            {tool === "select" && anchors.map((point, index) => <circle className={`real-node ${point.role} ${dragNode === index ? "active" : ""}`} key={`${point.xSpan?.[0]}-${point.ySpan?.[0]}-${index}`} cx={point.x} cy={point.y} r={point.role === "control" ? 5 : 7} />)}
+          </g>
+        </svg>
+      </div>
+      <div className="editor-status"><span>{tool} tool</span><span>{zoom}%</span><span>{anchors.length} nodes</span></div>
     </div>
   </div>;
 }
