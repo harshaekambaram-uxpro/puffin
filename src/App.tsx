@@ -478,7 +478,7 @@ function AppShell({
         {view === "studio" && <StyleStudio project={project} updateStyle={updateStyle} />}
         {view === "reference" && <ReferenceEditor project={project} selected={selectedChar} onSelect={setSelectedChar} onUpdate={updateGlyph} notify={setNotice} />}
         {view === "generation" && <Generation project={project} updateGlyphs={updateGlyphs} onReview={() => setView("glyphs")} />}
-        {view === "glyphs" && <GlyphLibrary project={project} selected={selectedChar} onSelect={setSelectedChar} onUpdate={updateGlyph} updateGlyphs={updateGlyphs} />}
+        {view === "glyphs" && <GlyphLibrary project={project} selected={selectedChar} onSelect={setSelectedChar} onUpdate={updateGlyph} updateGlyphs={updateGlyphs} onEdit={() => setView("reference")} />}
         {view === "testing" && <TestingStudio project={project} />}
         {view === "validation" && <Validation project={project} setView={setView} />}
         {view === "export" && <Export project={project} />}
@@ -488,7 +488,7 @@ function AppShell({
           {view === "studio" ? (
             <StyleInspector style={project.style} updateStyle={updateStyle} />
           ) : (
-            <GlyphInspector glyph={selected} updateGlyph={updateGlyph} />
+            <GlyphInspector glyph={selected} updateGlyph={updateGlyph} onEdit={() => setView("reference")} />
           )}
         </aside>
       )}
@@ -570,7 +570,7 @@ function StyleInspector({ style, updateStyle }: { style: Style; updateStyle: (k:
   );
 }
 
-function GlyphLibrary({ project, selected, onSelect, onUpdate, updateGlyphs }: { project: Project; selected: string; onSelect: (c: string) => void; onUpdate: (p: Partial<Glyph>) => void; updateGlyphs: (glyphs: Glyph[], message?: string) => void }) {
+function GlyphLibrary({ project, selected, onSelect, onUpdate, updateGlyphs, onEdit }: { project: Project; selected: string; onSelect: (c: string) => void; onUpdate: (p: Partial<Glyph>) => void; updateGlyphs: (glyphs: Glyph[], message?: string) => void; onEdit: () => void }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All glyphs");
   const shown = project.glyphs.filter((g) => g.char.toLowerCase().includes(query.toLowerCase()) && (filter === "All glyphs" || g.status === filter.toLowerCase()));
@@ -584,7 +584,7 @@ function GlyphLibrary({ project, selected, onSelect, onUpdate, updateGlyphs }: {
       </div>
       <div className="glyph-grid">
         {shown.map((glyph) => (
-          <button className={`glyph-card ${selected === glyph.char ? "selected" : ""}`} key={glyph.char} onClick={() => onSelect(glyph.char)}>
+          <button className={`glyph-card ${selected === glyph.char ? "selected" : ""}`} key={glyph.char} onClick={() => onSelect(glyph.char)} onDoubleClick={() => { onSelect(glyph.char); onEdit(); }} title={`Select ${glyph.char}; double-click to edit`}>
             <span className={`status-dot ${glyph.status}`} />
             {glyph.status === "locked" && <Lock className="card-lock" size={12} />}
             <GlyphShape glyph={glyph} />
@@ -592,12 +592,12 @@ function GlyphLibrary({ project, selected, onSelect, onUpdate, updateGlyphs }: {
           </button>
         ))}
       </div>
-      <div className="batchbar"><span>1 glyph selected</span><button onClick={() => onUpdate({ status: "approved" })}><Check size={14} /> Approve</button><button onClick={() => onUpdate({ status: "locked" })}><Lock size={14} /> Lock</button><button onClick={() => onUpdate({ path: glyphPath(selected, { ...project.style, width: Math.min(100, project.style.width + 5) }), revision: 2, status: "review" })}><Sparkles size={14} /> Regenerate</button></div>
+      <div className="batchbar"><span><b>{selected}</b> selected</span><button className="edit-action" onClick={onEdit}><PenTool size={14} /> Edit outline</button><button onClick={() => onUpdate({ status: "approved" })}><Check size={14} /> Approve</button><button onClick={() => onUpdate({ status: "locked" })}><Lock size={14} /> Lock</button><button onClick={() => onUpdate({ path: glyphPath(selected, { ...project.style, width: Math.min(100, project.style.width + 5) }), revision: 2, status: "review" })}><Sparkles size={14} /> Regenerate</button></div>
     </div>
   );
 }
 
-function GlyphInspector({ glyph, updateGlyph }: { glyph: Glyph; updateGlyph: (p: Partial<Glyph>) => void }) {
+function GlyphInspector({ glyph, updateGlyph, onEdit }: { glyph: Glyph; updateGlyph: (p: Partial<Glyph>) => void; onEdit: () => void }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   return (
     <>
@@ -607,7 +607,7 @@ function GlyphInspector({ glyph, updateGlyph }: { glyph: Glyph; updateGlyph: (p:
       </div>
       <div className="inspector-section"><h3>Status</h3><label className={`status-select ${glyph.status}`}><i /><select value={glyph.status} onChange={(e) => updateGlyph({ status: e.target.value as GlyphStatus })}><option value="generated">Generated</option><option value="review">Needs review</option><option value="approved">Approved</option><option value="locked">Locked</option></select><ChevronDown size={14} /></label></div>
       <div className="inspector-section"><h3>Metrics</h3><div className="metric-grid"><div><span>Width</span><b>586</b></div><div><span>Left</span><b>42</b></div><div><span>Right</span><b>46</b></div><div><span>Nodes</span><b>12</b></div></div></div>
-      <div className="inspector-section action-stack"><button onClick={() => updateGlyph({ status: "approved" })} className="primary"><Check size={15} /> Approve glyph</button><button onClick={() => updateGlyph({ status: glyph.status === "locked" ? "approved" : "locked" })} className="secondary"><Lock size={15} /> {glyph.status === "locked" ? "Unlock" : "Lock"} glyph</button><button onClick={() => setHistoryOpen(true)}><History size={15} /> Revision history <span>v{glyph.revision}</span></button></div>
+      <div className="inspector-section action-stack"><button onClick={onEdit} className="primary"><PenTool size={15} /> Edit outline</button><button onClick={() => updateGlyph({ status: "approved" })}><Check size={15} /> Approve glyph</button><button onClick={() => updateGlyph({ status: glyph.status === "locked" ? "approved" : "locked" })} className="secondary"><Lock size={15} /> {glyph.status === "locked" ? "Unlock" : "Lock"} glyph</button><button onClick={() => setHistoryOpen(true)}><History size={15} /> Revision history <span>v{glyph.revision}</span></button></div>
       {historyOpen && <InfoModal title={`${glyph.char} revision history`} onClose={() => setHistoryOpen(false)}><div className="revision-list">{Array.from({ length: glyph.revision }, (_, i) => <div key={i}><History size={14} /><span>Revision {glyph.revision - i}</span><small>{i === 0 ? "Current" : "Generated geometry"}</small></div>)}</div></InfoModal>}
     </>
   );
