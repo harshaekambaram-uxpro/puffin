@@ -1,3 +1,4 @@
+import { references, referencePath } from "./references";
 import { addShape, bounds, layers, shapePath, type Point, type Shape } from "./shapes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -72,10 +73,26 @@ const DEFAULT_STYLE: Style = {
 };
 
 function glyphPath(char: string, style: Style) {
+  return referencePath(char, style) ?? legacyPath(char, style);
+}
+
+// Upgrade only exact unprotected placeholders, never a custom outline.
+function upgradeReferences(project: Project): Project {
+  const glyphs = project.glyphs.map(g => {
+    if (!references.includes(g.char) || g.status === "locked" || g.status === "approved") return g;
+    const old = legacyPath(g.char, project.style);
+    const earlier = legacyPath(g.char, project.style, 250);
+    if (g.path !== old && g.path !== earlier) return g;
+    return { ...g, path: glyphPath(g.char, project.style), revision: g.revision + 1 };
+  });
+  return { ...project, glyphs };
+}
+
+function legacyPath(char: string, style: Style, lowerTop = 350) {
   const w = 390 + style.width * 2.8;
   const t = 48 + style.weight * 1.15;
   const x = 100;
-  const top = char === char.toLowerCase() ? 350 - style.xHeight * 1.8 : 100;
+  const top = char === char.toLowerCase() ? lowerTop - style.xHeight * 1.8 : 100;
   const bottom = 820;
   const right = x + w;
   const mid = (top + bottom) / 2;
@@ -173,7 +190,7 @@ function makeGlyphs(style = DEFAULT_STYLE): Glyph[] {
   return [...CHARS].map((char, index) => ({
     char,
     path: glyphPath(char, style),
-    status: index < 6 ? "approved" : index < 42 ? "generated" : "review",
+    status: index < 42 ? "generated" : "review",
     revision: 1,
   }));
 }
@@ -226,7 +243,7 @@ function Outline({ path }: { path: string }) {
 
 function GlyphShape({ glyph, className = "" }: { glyph: Glyph; className?: string }) {
   return (
-    <svg className={`glyph-shape ${className}`} viewBox="0 0 700 900" aria-label={`Glyph ${glyph.char}`}>
+    <svg className={`glyph-shape ${className}`} viewBox={references.includes(glyph.char) ? "-60 0 820 1080" : "0 0 700 900"} aria-label={`Glyph ${glyph.char}`}>
       <Outline path={glyph.path} />
     </svg>
   );
@@ -465,7 +482,7 @@ function AppShell({
         </div>
         <div className="nav-group">
           <span className="nav-label">Refine</span>
-          <button className={view === "reference" ? "active" : ""} onClick={() => { setSelectedChar("H"); setView("reference"); }}><PenTool size={17} /><span>Reference Editor</span><i>6</i></button>
+          <button className={view === "reference" ? "active" : ""} onClick={() => { setSelectedChar("H"); setView("reference"); }}><PenTool size={17} /><span>Reference Editor</span><i>{references.length}</i></button>
           <button className={view === "generation" ? "active" : ""} onClick={() => setView("generation")}><WandSparkles size={17} /><span>Generation</span><Check size={14} /></button>
         </div>
         <div className="nav-group">
@@ -622,16 +639,18 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
   const [tool, setTool] = useState("select");
   const [zoom, setZoom] = useState(100);
   const glyph = project.glyphs.find((g) => g.char === selected) || project.glyphs[0];
-  const recommendedRefs = ["H", "O", "A", "N", "S", "R", "n", "o", "a", "e", "g", "p"];
+  const starter = referencePath(selected, project.style);
+  const [restore, setRestore] = useState(false);
+  useEffect(() => setRestore(false), [selected, glyph.path]);
   const [characterQuery, setCharacterQuery] = useState("");
   const refs = characterQuery
     ? project.glyphs.filter((item) => item.char.toLowerCase().includes(characterQuery.trim().toLowerCase())).map((item) => item.char)
-    : recommendedRefs;
+    : references;
   const editorGroupRef = useRef<SVGGElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const [canvasWidth, setCanvasWidth] = useState(900);
   const scale = zoom / 100;
-  const viewBox = { x: 350 - canvasWidth / (2 * scale), y: 450 - 450 / scale, width: canvasWidth / scale, height: 900 / scale };
+  const viewBox = { x: 350 - canvasWidth / (2 * scale), y: 540 - 540 / scale, width: canvasWidth / scale, height: 1080 / scale };
   const [pointer, setPointer] = useState<Point | null>(null);
   const [localPath, setLocalPath] = useState(glyph.path);
   type Drag = { id: number; start: Point } & ({ kind: Shape } | { kind: "node"; index: number });
@@ -653,7 +672,7 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
     if (!canvas) return;
     const update = () => {
       const rect = canvas.getBoundingClientRect();
-      const width = Math.max(700, (rect.width / Math.max(rect.height, 1)) * 900);
+      const width = Math.max(700, (rect.width / Math.max(rect.height, 1)) * 1080);
       setCanvasWidth(width);
     };
     update();
@@ -766,8 +785,14 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
       <label className="character-search"><Search size={16} /><input value={characterQuery} onChange={(e) => setCharacterQuery(e.target.value.slice(0, 1))} placeholder="Search by character, e.g. A" aria-label="Search characters" />{characterQuery && <button onClick={() => setCharacterQuery("")}><X size={14} /></button>}</label>
       <span>{characterQuery ? `${refs.length} match${refs.length === 1 ? "" : "es"}` : "Recommended reference characters"}</span>
     </div>
-    {refs.length > 0 ? <div className="reference-strip">{refs.map((char) => { const item = project.glyphs.find((g) => g.char === char)!; return <button key={char} className={selected === char ? "selected" : ""} onClick={() => onSelect(char)}><GlyphShape glyph={item} /><span>{char}</span></button>; })}</div> : <div className="empty-characters">No supported character matches “{characterQuery}”.</div>}
-    <div className="editing-banner"><span>Editing</span><strong>{selected}</strong><div><b>{project.name}</b><small>U+{selected.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")} · Revision {glyph.revision}</small></div><button onClick={() => { if (window.confirm(`Clear the outline for ${selected}?`)) { onUpdate({ path: "", revision: glyph.revision + 1, status: "review" }); notify(`Cleared ${selected}. Start drawing a new outline.`); } }}>Clear outline</button></div>
+    {refs.length > 0 ? <div className="reference-strip">{refs.map((char) => { const item = project.glyphs.find((g) => g.char === char)!; return <button key={char} aria-label={`Edit ${char}`} aria-pressed={selected === char} className={selected === char ? "selected" : ""} onClick={() => onSelect(char)}><GlyphShape glyph={item} /><span>{char}</span></button>; })}</div> : <div className="empty-characters">No supported character matches “{characterQuery}”.</div>}
+    <div className="editing-banner"><span>Editing</span><strong>{selected}</strong><div><b>{project.name}</b><small>U+{selected.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")} · Revision {glyph.revision}</small></div>
+      {starter && glyph.path !== starter && glyph.status !== "locked" && (restore ? <>
+        <span>Replace {selected}?</span>
+        <button onClick={() => { cancel(); commitPath(starter, `Restored ${selected} starter`); }}>Replace outline</button>
+        <button onClick={() => setRestore(false)}>Cancel</button>
+      </> : <button onClick={() => setRestore(true)}>Restore starter</button>)}
+      <button onClick={() => { if (window.confirm(`Clear the outline for ${selected}?`)) { onUpdate({ path: "", revision: glyph.revision + 1, status: "review" }); notify(`Cleared ${selected}. Start drawing a new outline.`); } }}>Clear outline</button></div>
     <div className="editor-shell">
       <div className="editor-tools">{["select", "pen", "rectangle", "ellipse"].map((name) => <button key={name} title={name} className={tool === name ? "active" : ""} onClick={() => { cancel(); setTool(name); }}>{name === "select" ? <MousePointer2 size={17} /> : name === "pen" ? <PenTool size={17} /> : name === "rectangle" ? <Square size={16}/> : <Circle size={16}/>}</button>)}{tool === "pen" && penPoints.length > 0 && <button className="finish-pen" title="Finish pen path" onClick={finishPen}><Check size={17} /></button>}<span /><button title="Zoom out" onClick={() => setZoom((z) => Math.max(50, z - 10))}><ZoomOut size={17} /></button><button title="Zoom in" onClick={() => setZoom((z) => Math.min(180, z + 10))}><ZoomIn size={17} /></button></div>
       <div ref={canvasRef} className={`vector-canvas tool-${tool}`}>
@@ -778,9 +803,9 @@ function ReferenceEditor({ project, selected, onSelect, onUpdate, notify }: { pr
           </defs>
           <rect x={viewBox.x} y={viewBox.y} width={viewBox.width} height={viewBox.height} fill="url(#majorGrid)" />
           {[
-            ["ascender", 60], ["cap height", 100], ["x-height", 350 - project.style.xHeight * 1.8], ["baseline", 820], ["descender", 880],
+            ["ascender", 60], ["cap height", 100], ["x-height", 350 - project.style.xHeight * 1.8], ["baseline", 820], ["descender", 1020],
           ].map(([label, y]) => <g className={`metric-guide guide-${String(label).replace(" ", "-")}`} key={label}><line x1={viewBox.x} x2={viewBox.x + viewBox.width} y1={Number(y)} y2={Number(y)} /><text x={viewBox.x + 18} y={Number(y) - 7}>{label}</text></g>)}
-          {[80, 620].map((x, index) => <g className="bearing-guide" key={x}><line x1={x} x2={x} y1="35" y2="865" /><text x={x + (index ? -8 : 8)} y="850" textAnchor={index ? "end" : "start"}>{index ? "RSB" : "LSB"}</text></g>)}
+          {[80, 620].map((x, index) => <g className="bearing-guide" key={x}><line x1={x} x2={x} y1="35" y2="1040" /><text x={x + (index ? -8 : 8)} y="1060" textAnchor={index ? "end" : "start"}>{index ? "RSB" : "LSB"}</text></g>)}
           <g ref={editorGroupRef}>
             <Outline path={localPath} />
             {draft?.path && <path className="draft-shape" d={draft.path} />}
@@ -904,7 +929,7 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : [freshProject()];
+      return saved ? JSON.parse(saved).map(upgradeReferences) : [freshProject()];
     } catch { return [freshProject()]; }
   });
   const [activeId, setActiveId] = useState<string | null>(null);

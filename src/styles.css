@@ -206,3 +206,9 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 12px; heigh
 .editor-tools button.active { color: var(--lilac); background: color-mix(in srgb, var(--lilac) 16%, transparent); }
 .vector-canvas .pen-node { stroke: var(--lilac); stroke-width: 2; }
 .vector-canvas .draft-shape { fill: color-mix(in srgb, currentColor 65%, transparent); stroke-width: 1.5; stroke-dasharray: none; vector-effect: non-scaling-stroke; }
+.reference-strip button .glyph-shape { height: 62px; width: 52px; }
+.reference-strip button span { font-size: 12px; font-weight: 600; }
+.reference-strip button.selected span { color: var(--lilac); }
+.reference-strip button:hover { border-color: var(--lilac); }
+.editing-banner { flex-wrap: wrap; }
+.editing-banner > button { font-size: 11px; }
