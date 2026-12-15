@@ -198,3 +198,11 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 12px; heigh
   .score-card { align-items: start; flex-wrap: wrap; }.score-card > button { width: 100%; }.form-grid, .format-options { grid-template-columns: 1fr; }
   .typeface-options { grid-template-columns: 1fr; }.reference-strip { grid-template-columns: repeat(3, 1fr); }.character-picker { align-items: flex-start; flex-direction: column; }.character-search { width: 100%; }
 }
+
+/* Keep the tools clear of the metric labels and the drawing surface. */
+.editor-shell { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
+.editor-shell .editor-tools { position: static; border-right: 1px solid var(--border); }
+.editor-status { grid-column: 1 / -1; flex-wrap: wrap; gap: 8px 14px; padding-block: 6px; font-size: 10px; font-variant-numeric: tabular-nums; text-transform: none; }
+.editor-tools button.active { color: var(--lilac); background: color-mix(in srgb, var(--lilac) 16%, transparent); }
+.vector-canvas .pen-node { stroke: var(--lilac); stroke-width: 2; }
+.vector-canvas .draft-shape { fill: color-mix(in srgb, currentColor 65%, transparent); stroke-width: 1.5; stroke-dasharray: none; vector-effect: non-scaling-stroke; }
