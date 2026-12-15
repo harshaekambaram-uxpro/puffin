@@ -1,0 +1,10 @@
+{
+  "description": "A web application that helps users complete everyday tasks with a simple, streamlined experience.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
