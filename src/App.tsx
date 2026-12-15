@@ -477,7 +477,6 @@ function Validation({ project, setView }: { project: Project; setView: (v: View)
 }
 
 function Export({ project }: { project: Project }) {
-  const [format, setFormat] = useState<"otf" | "ttf">("otf");
   const [downloaded, setDownloaded] = useState(false);
   const download = () => {
     try {
@@ -490,7 +489,7 @@ function Export({ project }: { project: Project }) {
       const blob = new Blob([font.toArrayBuffer()], { type: "font/opentype" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url; a.download = `${project.name.replace(/\s+/g, "-")}-Regular.${format}`; a.click();
+      a.href = url; a.download = `${project.name.replace(/\s+/g, "-")}-Regular.otf`; a.click();
       URL.revokeObjectURL(url); setDownloaded(true);
     } catch {
       setDownloaded(false);
@@ -502,9 +501,9 @@ function Export({ project }: { project: Project }) {
       <div className="export-layout">
         <div className="export-form">
           <section><h2>Font metadata</h2><div className="form-grid"><label>Family name<input defaultValue={project.name} /></label><label>Style name<input defaultValue="Regular" /></label><label>Designer<input defaultValue="Maya Stone" /></label><label>Version<input defaultValue="1.000" /></label></div></section>
-          <section><h2>File format</h2><div className="format-options"><button className={format === "otf" ? "selected" : ""} onClick={() => setFormat("otf")}><b>OTF</b><span>OpenType · Recommended</span>{format === "otf" && <CheckCircle2 size={17} />}</button><button className={format === "ttf" ? "selected" : ""} onClick={() => setFormat("ttf")}><b>TTF</b><span>TrueType · Wide compatibility</span>{format === "ttf" && <CheckCircle2 size={17} />}</button></div></section>
+          <section><h2>File format</h2><div className="format-options"><button className="selected"><b>OTF</b><span>OpenType · Installable outline font</span><CheckCircle2 size={17} /></button><button disabled title="TrueType compilation is not available yet"><b>TTF</b><span>TrueType · Coming next</span></button></div></section>
         </div>
-        <aside className="export-summary"><div className="font-file-icon"><Type size={29} /></div><h2>{project.name}</h2><p>Regular · {format.toUpperCase()}</p><ul><li><Check size={14} /> {project.glyphs.length} glyphs</li><li><Check size={14} /> Unicode mapped</li><li><Check size={14} /> Validation passed</li></ul><button className="primary large" onClick={download}><Download size={17} /> Compile & download</button>{downloaded && <span className="download-success"><CheckCircle2 size={14} /> Font compiled successfully</span>}<small>Generated locally in your browser. Your outlines stay private.</small></aside>
+        <aside className="export-summary"><div className="font-file-icon"><Type size={29} /></div><h2>{project.name}</h2><p>Regular · OTF</p><ul><li><Check size={14} /> {project.glyphs.length} glyphs</li><li><Check size={14} /> Unicode mapped</li><li><Check size={14} /> Validation passed</li></ul><button className="primary large" onClick={download}><Download size={17} /> Compile & download</button>{downloaded && <span className="download-success"><CheckCircle2 size={14} /> Font compiled successfully</span>}<small>Generated locally in your browser. Your outlines stay private.</small></aside>
       </div>
     </div>
   );
